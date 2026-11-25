@@ -105,6 +105,24 @@ main{padding-block:18px 56px}
 .hint{font-size:11px;font-weight:600;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:2px 7px;color:var(--muted)}
 .hint b{color:var(--accent);font-variant-numeric:tabular-nums}
 
+.metabox{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:9px 10px;display:flex;flex-direction:column;gap:8px}
+.mhead{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mtier{font-family:"Space Grotesk";font-weight:700;font-size:12px;width:22px;height:22px;border-radius:6px;display:grid;place-items:center;color:#fff;flex:none}
+.mtier.S{background:linear-gradient(135deg,#e0556f,#e0b23f)}.mtier.A{background:#a06fe0}.mtier.B{background:#2f8fd4}.mtier.C{background:#5aa36f}.mtier.D,.mtier.Q{background:#6b7180}
+.mavp{font-size:12.5px;color:var(--muted)} .mavp b{font-size:15px;font-variant-numeric:tabular-nums;font-family:"Space Grotesk"}
+.mavp b.g{color:var(--solved)} .mavp b.y{color:var(--testing)} .mavp b.r{color:#e0556f}
+.mavp i{font-style:normal;font-size:11px;opacity:.7}
+.msplit{font-size:11px;color:var(--muted);margin-left:auto;font-variant-numeric:tabular-nums;text-align:right}
+.mu-lab{font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;display:flex;align-items:center;gap:6px}
+.mu-lab .pre{margin-left:auto;font:inherit;font-size:10px;font-weight:600;color:var(--accent);background:none;border:0;cursor:pointer;text-transform:none;letter-spacing:0}
+.munits{display:flex;gap:5px;flex-wrap:wrap;margin-top:4px}
+.mu{display:inline-flex;align-items:center;gap:4px;font-size:11px;background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:2px 7px 2px 2px}
+.mu img,.mu .mfb{width:18px;height:18px;border-radius:5px;flex:none}
+.mu .mfb{display:grid;place-items:center;font-size:9px;font-weight:700;color:#fff;background:var(--untested);font-family:"Space Grotesk"}
+.mu b{font-variant-numeric:tabular-nums;color:var(--ink)} .mu span{color:var(--muted);font-variant-numeric:tabular-nums}
+.nometa{font-size:11.5px;color:var(--muted)}
+.datasrc{color:var(--muted);font-size:11.5px;margin:9px 0 0}
+
 .statrow{display:flex;gap:6px}
 .statrow button{flex:1;font:inherit;font-weight:600;font-size:12px;border:1px solid var(--line);background:var(--panel2);
   color:var(--muted);border-radius:8px;padding:6px 4px;cursor:pointer}
@@ -154,12 +172,14 @@ BODY = r'''
     </div>
     <label class="selwrap">Sort<select id="sort">
       <option value="num">Group #</option>
-      <option value="rating">Rating</option>
+      <option value="avp">AVP (best first)</option>
+      <option value="rating">My rating</option>
       <option value="status">Status</option>
       <option value="updated">Recently edited</option>
     </select></label>
     <button class="btn" id="exportBtn" title="Download all notes as JSON backup">Export</button>
   </div>
+  <p class="datasrc" id="datasrc"></p>
 </div></header>
 <main class="wrap shell">
   <div class="banner" id="banner"></div>
@@ -202,6 +222,28 @@ function hintChips(g){
   if(!g.topTraits||!g.topTraits.length)return '';
   return `<div class="hints">`+g.topTraits.slice(0,5).map(t=>`<span class="hint">${esc(t.name)} <b>${t.n}</b></span>`).join('')+`</div>`;
 }
+const pct=f=>f==null?'':Math.round(f*100)+'%';
+function avpClass(a){return a==null?'':a<=4.2?'g':a<=4.55?'y':'r';}
+function muTile(u){
+  const img=portraits[u.name];
+  const ic=img?`<img src="${img}" alt="">`:`<span class="mfb">${esc(u.name[0])}</span>`;
+  return `<span class="mu" title="${esc(u.name)} · ${pct(u.freq)} played · ${u.avg} avg place">${ic}${esc(u.name)} <b>${pct(u.freq)}</b> <span>${u.avg}</span></span>`;
+}
+function metaBox(g){
+  const m=g.meta;
+  if(!m||m.avp==null)return '<div class="metabox"><span class="nometa">No PBE games recorded for this group yet.</span></div>';
+  const split=[m.bp3?('3▸'+m.bp3.avg):'', m.bp5?('5▸'+m.bp5.avg):''].filter(Boolean).join(' · ');
+  const sup=(m.support||[]).slice(0,6);
+  return `<div class="metabox">
+    <div class="mhead">
+      <span class="mtier ${m.tier||'Q'}" title="MetaTFT data tier">${m.tier||'?'}</span>
+      <span class="mavp">AVP <b class="${avpClass(m.avp)}">${m.avp}</b> <i>${m.games||0} games</i></span>
+      <span class="msplit" title="Avg place at 3 vs 5 Collab">${split}</span>
+    </div>
+    ${sup.length?`<div><div class="mu-lab">Winning boards add<button class="pre" data-pre="${g.id}" type="button">prefill notes ↓</button></div>
+      <div class="munits">${sup.map(muTile).join('')}</div></div>`:''}
+  </div>`;
+}
 function buildCard(g){
   const el=document.createElement('div');el.className='card';el.dataset.gid=g.id;el.dataset.status='untested';
   el.innerHTML=`
@@ -214,6 +256,7 @@ function buildCard(g){
     </div>
     <div class="units">${g.units.map(unitTile).join('')}</div>
     ${hintChips(g)}
+    ${metaBox(g)}
     <div class="statrow" role="group" aria-label="Status">
       <button data-s="untested" aria-pressed="true">Untested</button>
       <button data-s="testing" aria-pressed="false">Testing</button>
@@ -229,6 +272,7 @@ function buildCard(g){
   el.querySelectorAll('[data-f]').forEach(inp=>{
     inp.addEventListener('input',()=>{NOTES[key(g.id)]=Object.assign(note(g.id),{[inp.dataset.f]:inp.value});scheduleSave(g.id);});
   });
+  el.querySelectorAll('.pre').forEach(b=>b.onclick=()=>prefill(g.id));
   cards[g.id]=el; return el;
 }
 
@@ -256,6 +300,14 @@ function setField(id,f,v){
   if(f==='status'||f==='rating')maybeReorder();
 }
 function scheduleSave(id){clearTimeout(timers[id]);timers[id]=setTimeout(()=>commit(id),700);}
+function prefill(id){
+  const g=groups.find(x=>x.id===id); const m=g&&g.meta;
+  if(!m||!(m.support&&m.support.length)){toast('No PBE pairing data for this group.');return;}
+  const names='Top PBE pairs: '+m.support.slice(0,5).map(u=>u.name).join(', ');
+  const inp=cards[id].querySelector('[data-f="comp"]');
+  inp.value=inp.value?(inp.value+' · '+names):names;
+  NOTES[key(id)]=Object.assign(note(id),{comp:inp.value}); commit(id); toast('Added top pairings to Best comp.');
+}
 function commit(id){
   const n=note(id);
   const body={status:n.status||'untested',rating:n.rating||'',comp:n.comp||'',notes:n.notes||'',updated:Date.now()};
@@ -293,6 +345,7 @@ function sortedGroups(){
   const arr=groups.slice();
   arr.sort((a,b)=>{
     const na=note(a.id),nb=note(b.id);
+    if(filt.sort==='avp'){const av=x=>(x.meta&&x.meta.avp!=null)?x.meta.avp:99;return av(a)-av(b)||a.id-b.id;}
     if(filt.sort==='rating')return (RORDER[na.rating]-RORDER[nb.rating])||a.id-b.id;
     if(filt.sort==='status')return (SORDER[na.status]-SORDER[nb.status])||a.id-b.id;
     if(filt.sort==='updated')return (nb.updated||0)-(na.updated||0)||a.id-b.id;
@@ -322,6 +375,8 @@ function renderProgress(){
 groups.forEach(g=>document.getElementById('grid').appendChild(buildCard(g)));
 groups.forEach(g=>syncCard(g.id));
 renderList(); renderProgress();
+if(D.metaInfo){const mi=D.metaInfo;
+  document.getElementById('datasrc').innerHTML='AVP &amp; pairings from <b>MetaTFT Collab Variations</b> · '+esc(String(mi.queue||'PBE'))+' patch '+esc(String(mi.patch||''))+esc(String(mi.bpatch||''))+' · last 3 days. Lower AVP is better; <b>3▸/5▸</b> are avg place at 3 vs 5 Collab. Early PBE — will shift.';}
 
 // controls
 document.getElementById('q').value=filt.q;

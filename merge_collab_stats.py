@@ -1,0 +1,106 @@
+# -*- coding: utf-8 -*-
+"""Merge MetaTFT PBE Collab stats into our 40-group notebook dataset."""
+import json, re, sys
+sys.path.insert(0, '.')
+from build_collab_data import GROUPS  # our 40 groups (1..40 -> [names])
+
+raw = json.load(open('collab_stats_raw.json', encoding='utf-8'))
+full = json.load(open('set19_full.json', encoding='utf-8'))
+
+def norm(s):
+    return re.sub(r'[^a-z0-9]', '', s.lower())
+
+# our champ lookup by normalized name
+champ_by_norm = {norm(c['name']): c for c in full['champions']}
+
+# resolve a MetaTFT apiName like "DA_Elise19" / "DA_DrMundo19" -> our display name
+def resolve(api):
+    core = re.sub(r'^DA_', '', api)
+    core = re.sub(r'19$', '', core)
+    c = champ_by_norm.get(norm(core))
+    return c['name'] if c else core  # fall back to core label
+
+# map each MetaTFT group to our group id by comparing the collab champion set
+our_sets = {gid: frozenset(norm(n) for n in names) for gid, names in GROUPS.items()}
+def match_group(mt_units):
+    s = frozenset(norm(resolve(u)) for u in mt_units)
+    for gid, os_ in our_sets.items():
+        if s == os_:
+            return gid
+    # fallback: best overlap
+    best, bgid = 0, None
+    for gid, os_ in our_sets.items():
+        ov = len(s & os_)
+        if ov > best:
+            best, bgid = ov, gid
+    return bgid
+
+# tier from active.avg ranking across the 40
+avgs = sorted([g['active']['avg'] for g in raw['groups'] if g.get('active')])
+def tier_for(avg):
+    if avg is None: return '?'
+    rank = sum(1 for a in avgs if a < avg)   # how many are better (lower)
+    p = rank / max(1, len(avgs))
+    return 'S' if p < 0.10 else 'A' if p < 0.30 else 'B' if p < 0.60 else 'C' if p < 0.85 else 'D'
+
+def rnd(x, n=2):
+    return None if x is None else round(x, n)
+
+meta_by_group = {}
+unmatched = []
+for g in raw['groups']:
+    gid = match_group(g['units'])
+    if gid is None:
+        unmatched.append(g['collab_group']); continue
+    act = g.get('active') or {}
+    def bp(m):
+        b = next((x for x in g.get('breakpoints', []) if x.get('min_units') == m), None)
+        if not b: return None
+        c = b.get('count') or 0
+        return {"avg": rnd(b.get('avg')), "games": c,
+                "winPct": rnd(100*b['wins']/c, 1) if c else None,
+                "top4Pct": rnd(100*b['top_4s']/c, 1) if c else None}
+    # units played -> resolve names; split collab vs support
+    ups = []
+    for u in g.get('units_played', []):
+        ups.append({"name": resolve(u['unit']), "collab": bool(u['collab']),
+                    "freq": rnd(u.get('frequency'), 3), "avg": rnd(u.get('avg'))})
+    support = [u for u in ups if not u['collab']][:8]   # the comp pieces you add
+    collabu = [u for u in ups if u['collab']]            # how each collab unit performs
+    meta_by_group[gid] = {
+        "avp": rnd(act.get('avg')), "games": act.get('count'),
+        "freq": rnd(act.get('frequency'), 4),
+        "bp3": bp(3), "bp5": bp(5),
+        "tier": tier_for(act.get('avg')),
+        "support": support, "collabUnits": collabu,
+    }
+
+print("matched groups:", len(meta_by_group), "/ 40")
+if unmatched: print("UNMATCHED:", unmatched)
+
+# merge into collab_page.json
+page = json.load(open('collab_page.json', encoding='utf-8'))
+# ensure portraits exist for support/collab units we now reference
+champ_by_name = {c['name']: c for c in full['champions']}
+for gid, m in meta_by_group.items():
+    for u in m['support'] + m['collabUnits']:
+        c = champ_by_name.get(u['name'])
+        if c and c.get('portrait') and u['name'] not in page['portraits']:
+            page['portraits'][u['name']] = c['portrait']
+for g in page['groups']:
+    g['meta'] = meta_by_group.get(g['id'])
+
+page['metaInfo'] = {"patch": raw['resolved_patch'].get('patch'),
+                    "bpatch": raw['resolved_patch'].get('b_patch_version'),
+                    "queue": raw.get('queue_id'), "updated": raw.get('updated'),
+                    "source": "MetaTFT Collab Variations (PBE, last 3 days)"}
+json.dump(page, open('collab_page.json', 'w'), separators=(',', ':'))
+import os
+print("merged. json size: %.2f MB" % (os.path.getsize('collab_page.json')/1e6))
+# sanity: show a couple
+for gid in (1, 23, 32):
+    m = meta_by_group.get(gid)
+    nm = ', '.join(GROUPS[gid])
+    print(f"\nGroup {gid} [{nm}]  tier {m['tier']}  AVP {m['avp']} ({m['games']}g)")
+    print("  3-Collab:", m['bp3'], "| 5-Collab:", m['bp5'])
+    print("  support:", ', '.join(f"{u['name']}({int(u['freq']*100)}%,{u['avg']})" for u in m['support'][:6]))

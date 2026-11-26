@@ -60,19 +60,30 @@ for g in raw['groups']:
         return {"avg": rnd(b.get('avg')), "games": c,
                 "winPct": rnd(100*b['wins']/c, 1) if c else None,
                 "top4Pct": rnd(100*b['top_4s']/c, 1) if c else None}
-    # units played -> resolve names; split collab vs support
+    # units played -> resolve names; capture 3-Collab (tier 1) splits
     ups = []
     for u in g.get('units_played', []):
+        t1 = (u.get('tiers') or {}).get('1') or {}
         ups.append({"name": resolve(u['unit']), "collab": bool(u['collab']),
-                    "freq": rnd(u.get('frequency'), 3), "avg": rnd(u.get('avg'))})
-    support = [u for u in ups if not u['collab']][:8]   # the comp pieces you add
-    collabu = [u for u in ups if u['collab']]            # how each collab unit performs
+                    "freq": rnd(u.get('frequency'), 3), "avg": rnd(u.get('avg')),
+                    "c3": t1.get('count'), "avg3": rnd(t1.get('avg'))})
+    b3 = bp(3); b3games = b3['games'] if b3 else None
+    support = [{"name": u['name'], "freq": u['freq'], "avg": u['avg']}
+               for u in ups if not u['collab']][:8]   # the comp pieces you add
+    # most-played 3-Collab core: this group's OWN champions (exclude universal Sona),
+    # ranked by how often they appear in 3-Collab games
+    own = set(norm(resolve(x)) for x in g['units'])
+    own_collab = sorted([u for u in ups if u['collab'] and norm(u['name']) in own],
+                        key=lambda u: -(u.get('c3') or 0))
+    core3 = [{"name": u['name'],
+              "freq3": rnd(u['c3']/b3games, 2) if (u.get('c3') and b3games) else None,
+              "avg3": u.get('avg3')} for u in own_collab[:3]]
     meta_by_group[gid] = {
         "avp": rnd(act.get('avg')), "games": act.get('count'),
         "freq": rnd(act.get('frequency'), 4),
-        "bp3": bp(3), "bp5": bp(5),
+        "bp3": b3, "bp5": bp(5),
         "tier": tier_for(act.get('avg')),
-        "support": support, "collabUnits": collabu,
+        "support": support, "core3": core3,
     }
 
 print("matched groups:", len(meta_by_group), "/ 40")
@@ -83,7 +94,7 @@ page = json.load(open('collab_page.json', encoding='utf-8'))
 # ensure portraits exist for support/collab units we now reference
 champ_by_name = {c['name']: c for c in full['champions']}
 for gid, m in meta_by_group.items():
-    for u in m['support'] + m['collabUnits']:
+    for u in m['support'] + m['core3']:
         c = champ_by_name.get(u['name'])
         if c and c.get('portrait') and u['name'] not in page['portraits']:
             page['portraits'][u['name']] = c['portrait']
@@ -103,4 +114,5 @@ for gid in (1, 23, 32):
     nm = ', '.join(GROUPS[gid])
     print(f"\nGroup {gid} [{nm}]  tier {m['tier']}  AVP {m['avp']} ({m['games']}g)")
     print("  3-Collab:", m['bp3'], "| 5-Collab:", m['bp5'])
+    print("  core 3-Collab:", ', '.join(f"{u['name']}({int(u['freq3']*100)}% 3col,{u['avg3']})" for u in m['core3']))
     print("  support:", ', '.join(f"{u['name']}({int(u['freq']*100)}%,{u['avg']})" for u in m['support'][:6]))

@@ -10,21 +10,21 @@ HEAD = '''<meta name="claude:viewport-fit-sides" content="cover">
 /* Layout: private lab notebook — sticky header with progress + filters over a grid of 40 Collab-group cards */
 :root{
   --bg:#f5f4f8; --panel:#ffffff; --panel2:#eef0f5; --ink:#1a1b22; --muted:#5c6072;
-  --line:#e0e2ea; --accent:#7c4dff; --accent2:#e0b23f;
+  --line:#e0e2ea; --accent:#7c4dff; --accent2:#e0b23f; --core:#0f93a6;
   --untested:#8b90a2; --testing:#d9971f; --solved:#2fa360;
   --ring:rgba(124,77,255,.2); --shadow:0 1px 2px rgba(20,22,34,.05),0 5px 16px rgba(20,22,34,.06);
   --c1:#8a9a8d;--c2:#3fae6a;--c3:#2f8fd4;--c4:#a06fe0;--c5:#e0b23f;--c6:#e07b53;--c7:#e0556f;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
   --bg:#0e0f16; --panel:#171922; --panel2:#1e212d; --ink:#eceef5; --muted:#99a0b4;
-  --line:#282c3a; --accent:#a98bff; --accent2:#e6c05a;
+  --line:#282c3a; --accent:#a98bff; --accent2:#e6c05a; --core:#3bc4d6;
   --untested:#767c90; --testing:#e3a73a; --solved:#49bd7e;
   --ring:rgba(169,139,255,.26); --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 22px rgba(0,0,0,.34);
   color-scheme:dark;
 }}
 :root[data-theme="dark"]{
   --bg:#0e0f16; --panel:#171922; --panel2:#1e212d; --ink:#eceef5; --muted:#99a0b4;
-  --line:#282c3a; --accent:#a98bff; --accent2:#e6c05a;
+  --line:#282c3a; --accent:#a98bff; --accent2:#e6c05a; --core:#3bc4d6;
   --untested:#767c90; --testing:#e3a73a; --solved:#49bd7e;
   --ring:rgba(169,139,255,.26); --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 22px rgba(0,0,0,.34);
   color-scheme:dark;
@@ -100,6 +100,9 @@ main{padding-block:18px 56px}
 .unit .nm{font-size:9.5px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500}
 .unit .gem{position:absolute;top:-4px;left:50%;transform:translateX(-50%);font-size:8.5px;font-weight:700;color:#fff;background:var(--uc,#888);border-radius:999px;padding:0 5px;line-height:1.6}
 .unit .star{position:absolute;top:-5px;right:2px;color:var(--accent2);font-size:11px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.5))}
+.unit.core3 .pf,.unit.core3 .fb{box-shadow:0 0 0 2px var(--panel),0 0 0 3px var(--core)}
+.unit.core3 .nm{color:var(--core);font-weight:700}
+.unit .c3b{position:absolute;bottom:17px;left:2px;font-size:8px;font-weight:800;color:#06222a;background:var(--core);border-radius:999px;padding:0 4px;line-height:1.6;font-family:"Space Grotesk"}
 
 .hints{display:flex;gap:5px;flex-wrap:wrap}
 .hint{font-size:11px;font-weight:600;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:2px 7px;color:var(--muted)}
@@ -120,6 +123,9 @@ main{padding-block:18px 56px}
 .mu img,.mu .mfb{width:18px;height:18px;border-radius:5px;flex:none}
 .mu .mfb{display:grid;place-items:center;font-size:9px;font-weight:700;color:#fff;background:var(--untested);font-family:"Space Grotesk"}
 .mu b{font-variant-numeric:tabular-nums;color:var(--ink)} .mu span{color:var(--muted);font-variant-numeric:tabular-nums}
+.mu.core{border-color:var(--core);background:color-mix(in srgb,var(--core) 10%,var(--panel))}
+.mu.core b{color:var(--core)}
+.mu-lab .ct{margin-left:auto;font-size:10px;color:var(--muted);text-transform:none;letter-spacing:0;font-weight:500}
 .nometa{font-size:11.5px;color:var(--muted)}
 .datasrc{color:var(--muted);font-size:11.5px;margin:9px 0 0}
 
@@ -209,14 +215,16 @@ function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t
 
 // ---- build the 40 cards once ----
 const cards={};
-function unitTile(u){
+function unitTile(u,coreSet){
   const col=`var(${vcss[u.cost||0]||'--untested'})`;
   const img=portraits[u.name];
+  const isCore=coreSet&&coreSet.has(u.name);
   const pf=img?`<img class="pf" style="--uc:${col}" src="${img}" alt="${esc(u.name)}" loading="lazy">`
     :`<div class="fb" style="--uc:${col}">${esc(u.name[0])}</div>`;
-  return `<div class="unit" title="${esc(u.name)}${u.cost?(' · '+u.cost+'-cost'):''}${u.traits&&u.traits.length?(' · '+u.traits.join(', ')):''}">
+  const tip=esc(u.name)+(u.cost?(' · '+u.cost+'-cost'):'')+(u.traits&&u.traits.length?(' · '+u.traits.join(', ')):'')+(isCore?' · common 3-Collab pick':'');
+  return `<div class="unit ${isCore?'core3':''}" title="${tip}">
     ${u.cost?`<span class="gem" style="--uc:${col}">${u.cost}</span>`:''}
-    ${u.carry?'<span class="star">★</span>':''}${pf}<div class="nm">${esc(u.name)}</div></div>`;
+    ${u.carry?'<span class="star">★</span>':''}${isCore?'<span class="c3b">3</span>':''}${pf}<div class="nm">${esc(u.name)}</div></div>`;
 }
 function hintChips(g){
   if(!g.topTraits||!g.topTraits.length)return '';
@@ -229,10 +237,17 @@ function muTile(u){
   const ic=img?`<img src="${img}" alt="">`:`<span class="mfb">${esc(u.name[0])}</span>`;
   return `<span class="mu" title="${esc(u.name)} · ${pct(u.freq)} played · ${u.avg} avg place">${ic}${esc(u.name)} <b>${pct(u.freq)}</b> <span>${u.avg}</span></span>`;
 }
+function coreTile(u){
+  const img=portraits[u.name];
+  const ic=img?`<img src="${img}" alt="">`:`<span class="mfb">${esc(u.name[0])}</span>`;
+  const f=u.freq3!=null?Math.round(u.freq3*100)+'%':'';
+  return `<span class="mu core" title="${esc(u.name)} — in ${f} of this group's 3-Collab games · ${u.avg3!=null?u.avg3:'?'} avg place">${ic}${esc(u.name)} <b>${f}</b> <span>${u.avg3!=null?u.avg3:''}</span></span>`;
+}
 function metaBox(g){
   const m=g.meta;
   if(!m||m.avp==null)return '<div class="metabox"><span class="nometa">No PBE games recorded for this group yet.</span></div>';
   const split=[m.bp3?('3▸'+m.bp3.avg):'', m.bp5?('5▸'+m.bp5.avg):''].filter(Boolean).join(' · ');
+  const core=(m.core3||[]);
   const sup=(m.support||[]).slice(0,6);
   return `<div class="metabox">
     <div class="mhead">
@@ -240,12 +255,15 @@ function metaBox(g){
       <span class="mavp">AVP <b class="${avpClass(m.avp)}">${m.avp}</b> <i>${m.games||0} games</i></span>
       <span class="msplit" title="Avg place at 3 vs 5 Collab">${split}</span>
     </div>
+    ${core.length?`<div><div class="mu-lab">Most-played 3-Collab <span class="ct">share of 3-Collab games</span></div>
+      <div class="munits">${core.map(coreTile).join('')}</div></div>`:''}
     ${sup.length?`<div><div class="mu-lab">Winning boards add<button class="pre" data-pre="${g.id}" type="button">prefill notes ↓</button></div>
       <div class="munits">${sup.map(muTile).join('')}</div></div>`:''}
   </div>`;
 }
 function buildCard(g){
   const el=document.createElement('div');el.className='card';el.dataset.gid=g.id;el.dataset.status='untested';
+  const coreSet=new Set((g.meta&&g.meta.core3||[]).map(u=>u.name));
   el.innerHTML=`
     <div class="chead">
       <div class="gnum">Group ${g.id} <span>/ 40</span></div>
@@ -254,7 +272,7 @@ function buildCard(g){
         ${['S','A','B','C','D'].map(r=>`<button class="rbtn" data-r="${r}" aria-pressed="false">${r}</button>`).join('')}
       </div>
     </div>
-    <div class="units">${g.units.map(unitTile).join('')}</div>
+    <div class="units">${g.units.map(u=>unitTile(u,coreSet)).join('')}</div>
     ${hintChips(g)}
     ${metaBox(g)}
     <div class="statrow" role="group" aria-label="Status">
@@ -302,11 +320,14 @@ function setField(id,f,v){
 function scheduleSave(id){clearTimeout(timers[id]);timers[id]=setTimeout(()=>commit(id),700);}
 function prefill(id){
   const g=groups.find(x=>x.id===id); const m=g&&g.meta;
-  if(!m||!(m.support&&m.support.length)){toast('No PBE pairing data for this group.');return;}
-  const names='Top PBE pairs: '+m.support.slice(0,5).map(u=>u.name).join(', ');
+  if(!m){toast('No PBE data for this group.');return;}
+  const c3=(m.core3||[]).map(u=>u.name);
+  const sup=(m.support||[]).slice(0,4).map(u=>u.name);
+  if(!c3.length&&!sup.length){toast('No PBE data to prefill.');return;}
+  const txt=(c3.length?('3-Collab: '+c3.join(', ')):'')+(c3.length&&sup.length?' + ':'')+(sup.length?sup.join(', '):'');
   const inp=cards[id].querySelector('[data-f="comp"]');
-  inp.value=inp.value?(inp.value+' · '+names):names;
-  NOTES[key(id)]=Object.assign(note(id),{comp:inp.value}); commit(id); toast('Added top pairings to Best comp.');
+  inp.value=inp.value?(inp.value+' · '+txt):txt;
+  NOTES[key(id)]=Object.assign(note(id),{comp:inp.value}); commit(id); toast('Prefilled from PBE data.');
 }
 function commit(id){
   const n=note(id);

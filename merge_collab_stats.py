@@ -10,15 +10,36 @@ full = json.load(open('set19_full.json', encoding='utf-8'))
 def norm(s):
     return re.sub(r'[^a-z0-9]', '', s.lower())
 
-# our champ lookup by normalized name
+# our champ lookup by normalized name + by exact apiName
 champ_by_norm = {norm(c['name']): c for c in full['champions']}
+api_map = {c['apiName']: c['name'] for c in full['champions'] if c.get('apiName')}
+# variant skin tags MetaTFT appends to some collab apiNames
+VARIANTS = ('truedamage', 'indie', 'kda', 'pentakill', 'heartsteel', 'hyperpop')
 
-# resolve a MetaTFT apiName like "DA_Elise19" / "DA_DrMundo19" -> our display name
+# resolve a MetaTFT apiName -> our display name.
+# Live apiNames are inconsistent: DA_19_Ahri, DA_Nunu19, DA_Seraphine19_Indie,
+# DA_Akali_TrueDamage19, DA_Elise19 (we store it as TFT19_Elise). Combine a direct
+# apiName map (covers most) with string-munging for the variant/mismatch cases.
 def resolve(api):
+    if api in api_map:
+        return api_map[api]
     core = re.sub(r'^DA_', '', api)
-    core = re.sub(r'19$', '', core)
-    c = champ_by_norm.get(norm(core))
-    return c['name'] if c else core  # fall back to core label
+    core = re.sub(r'(?<![A-Za-z])19(?![0-9])', '', core).strip('_')  # strip set token anywhere
+    n = norm(core)
+    for v in VARIANTS:
+        n = n.replace(v, '')
+    c = champ_by_norm.get(n)
+    if c:
+        return c['name']
+    # prefix match (e.g. "nunu" -> "Nunu & Willump")
+    for cn, cc in champ_by_norm.items():
+        if len(n) >= 4 and (cn.startswith(n) or n.startswith(cn)):
+            return cc['name']
+    # first underscore-segment (e.g. "Akali_TrueDamage" -> "Akali")
+    head = norm(re.split('_', core)[0])
+    if head in champ_by_norm:
+        return champ_by_norm[head]['name']
+    return core  # fall back to core label
 
 # map each MetaTFT group to our group id by comparing the collab champion set
 our_sets = {gid: frozenset(norm(n) for n in names) for gid, names in GROUPS.items()}
@@ -101,10 +122,12 @@ for gid, m in meta_by_group.items():
 for g in page['groups']:
     g['meta'] = meta_by_group.get(g['id'])
 
+_q = str(raw.get('queue_id'))
+_qlabel = "PBE" if _q.upper() == "PBE" else "Live Ranked"
 page['metaInfo'] = {"patch": raw['resolved_patch'].get('patch'),
                     "bpatch": raw['resolved_patch'].get('b_patch_version'),
-                    "queue": raw.get('queue_id'), "updated": raw.get('updated'),
-                    "source": "MetaTFT Collab Variations (PBE, last 3 days)"}
+                    "queue": _qlabel, "updated": raw.get('updated'),
+                    "source": f"MetaTFT Collab Variations ({_qlabel}, last 3 days)"}
 json.dump(page, open('collab_page.json', 'w'), separators=(',', ':'))
 import os
 print("merged. json size: %.2f MB" % (os.path.getsize('collab_page.json')/1e6))
